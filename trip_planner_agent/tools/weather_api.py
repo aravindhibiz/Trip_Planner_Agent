@@ -1,9 +1,14 @@
 """Weather API tools using Open-Meteo for real weather data."""
 
+import logging
 import requests
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from google.adk.tools import ToolContext
+
+# Configure logger
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
 
 
 def get_current_date(tool_context: ToolContext = None) -> Dict[str, Any]:
@@ -17,7 +22,11 @@ def get_current_date(tool_context: ToolContext = None) -> Dict[str, Any]:
     Returns:
         Dictionary with current date information in various formats
     """
+    logger.info("Getting current date and time")
     now = datetime.now()
+
+    logger.debug(
+        f"Current date retrieved: {now.strftime('%Y-%m-%d %H:%M:%S')}")
 
     return {
         "status": "success",
@@ -43,6 +52,7 @@ def get_city_coordinates(city_name: str) -> Optional[Dict[str, Any]]:
     Returns:
         Dictionary with latitude, longitude, and city info, or None if not found
     """
+    logger.info(f"Fetching coordinates for city: {city_name}")
     geocoding_url = "https://geocoding-api.open-meteo.com/v1/search"
     params = {
         "name": city_name,
@@ -58,15 +68,21 @@ def get_city_coordinates(city_name: str) -> Optional[Dict[str, Any]]:
 
         if "results" in data and len(data["results"]) > 0:
             result = data["results"][0]
-            return {
-                "name": result.get("name"), 
+            coords = {
+                "name": result.get("name"),
                 "country": result.get("country"),
                 "latitude": result.get("latitude"),
                 "longitude": result.get("longitude"),
                 "timezone": result.get("timezone", "GMT")
             }
+            logger.info(
+                f"Coordinates found for {city_name}: {coords['name']}, {coords['country']} ({coords['latitude']}, {coords['longitude']})")
+            return coords
+        else:
+            logger.warning(f"No geocoding results found for city: {city_name}")
     except Exception as e:
-        print(f"Error getting coordinates for {city_name}: {e}")
+        logger.error(
+            f"Error getting coordinates for {city_name}: {e}", exc_info=True)
 
     return None
 
@@ -83,10 +99,38 @@ def get_city_weather(city_name: str, date: str, tool_context: ToolContext = None
     Returns:
         Dictionary with weather data including temperature, conditions, etc.
     """
+    logger.info(f"Fetching weather for {city_name} on {date}")
+
+    # Validate date is within forecast range (Open-Meteo supports ~16 days)
+    try:
+        request_date = datetime.strptime(date, "%Y-%m-%d")
+        today = datetime.now()
+        max_forecast_date = today + timedelta(days=16)
+        
+        if request_date > max_forecast_date:
+            error_msg = f"Date {date} is too far in the future. Weather forecasts are only available up to {max_forecast_date.strftime('%Y-%m-%d')} (16 days from today)."
+            logger.warning(error_msg)
+            return {
+                "status": "error",
+                "message": error_msg,
+                "city": city_name,
+                "date": date,
+                "max_forecast_date": max_forecast_date.strftime("%Y-%m-%d")
+            }
+    except ValueError as e:
+        logger.error(f"Invalid date format: {date}")
+        return {
+            "status": "error",
+            "message": f"Invalid date format: {date}. Expected YYYY-MM-DD",
+            "city": city_name,
+            "date": date
+        }
+
     # Get city coordinates
     location = get_city_coordinates(city_name)
 
     if not location:
+        logger.error(f"City not found: {city_name}")
         return {
             "status": "error",
             "message": f"Could not find city: {city_name}",
@@ -106,9 +150,12 @@ def get_city_weather(city_name: str, date: str, tool_context: ToolContext = None
     }
 
     try:
+        logger.debug(
+            f"Calling Open-Meteo API for {city_name} with params: {params}")
         response = requests.get(weather_url, params=params, timeout=10)
         response.raise_for_status()
         data = response.json()
+        logger.debug(f"Weather API response received for {city_name}")
 
         if "daily" in data and len(data["daily"]["time"]) > 0:
             # WMO Weather codes interpretation
@@ -150,14 +197,31 @@ def get_city_weather(city_name: str, date: str, tool_context: ToolContext = None
                     tool_context.state["weather_checks"] = []
                 tool_context.state["weather_checks"].append(weather_data)
 
+            logger.info(
+                f"Weather data retrieved successfully for {city_name} on {date}: {temp_max}°C max, {weather_data['conditions']}")
+
             return {
                 "status": "success",
                 "weather": weather_data
             }
-    except Exception as e:
+    except requests.exceptions.HTTPError as e:
+        error_msg = str(e)
+        if "400" in error_msg and "start_date" in error_msg:
+            error_msg = f"Date {date} is outside the available forecast range. Weather forecasts are limited to approximately 16 days from today."
+        logger.error(
+            f"HTTP error getting weather data for {city_name} on {date}: {error_msg}", exc_info=True)
         return {
             "status": "error",
-            "message": f"Error getting weather data: {str(e)}",
+            "message": error_msg,
+            "city": city_name,
+            "date": date
+        }
+    except Exception as e:
+        logger.error(
+            f"Error getting weather data for {city_name} on {date}: {str(e)}", exc_info=True)
+        return {
+            "status": "error",
+            "message": f"Failed to get weather data: {str(e)}",
             "city": city_name,
             "date": date
         }

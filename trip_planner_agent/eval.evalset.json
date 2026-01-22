@@ -1,0 +1,128 @@
+{
+  "eval_set_id": "eval",
+  "name": "eval",
+  "eval_cases": [
+    {
+      "eval_id": "case37845b",
+      "conversation": [
+        {
+          "invocation_id": "e-84cbc002-b8f9-4bd2-8079-b693acf3cbf5",
+          "user_content": {
+            "parts": [
+              {
+                "text": "find flight from jan 20 to jan 25 from bombay to chennai"
+              }
+            ],
+            "role": "user"
+          },
+          "final_response": {
+            "parts": [
+              {
+                "text": "I searched for round trip flights from Mumbai to Chennai between January 20 and January 25, 2026. Unfortunately, there are no flights available for those dates. Would you like me to search for alternative dates?"
+              }
+            ],
+            "role": "model"
+          },
+          "intermediate_data": {
+            "invocation_events": [
+              {
+                "author": "TripPlannerAgent",
+                "content": {
+                  "parts": [
+                    {
+                      "function_call": {
+                        "id": "adk-0631866d-0101-46c7-9e8e-1e757f9854be",
+                        "args": {
+                          "agent_name": "FlightAgent"
+                        },
+                        "name": "transfer_to_agent"
+                      }
+                    }
+                  ],
+                  "role": "model"
+                }
+              },
+              {
+                "author": "TripPlannerAgent",
+                "content": {
+                  "parts": [
+                    {
+                      "function_response": {
+                        "id": "adk-0631866d-0101-46c7-9e8e-1e757f9854be",
+                        "name": "transfer_to_agent",
+                        "response": {
+                          "result": null
+                        }
+                      }
+                    }
+                  ],
+                  "role": "user"
+                }
+              },
+              {
+                "author": "FlightAgent",
+                "content": {
+                  "parts": [
+                    {
+                      "function_call": {
+                        "id": "adk-9ec40641-d275-45b8-b3d5-6b5a9048cccd",
+                        "args": {
+                          "destination": "Chennai",
+                          "return_date": "2026-01-25",
+                          "origin": "Mumbai",
+                          "departure_date": "2026-01-20"
+                        },
+                        "name": "search_round_trip_flights"
+                      }
+                    }
+                  ],
+                  "role": "model"
+                }
+              },
+              {
+                "author": "FlightAgent",
+                "content": {
+                  "parts": [
+                    {
+                      "function_response": {
+                        "id": "adk-9ec40641-d275-45b8-b3d5-6b5a9048cccd",
+                        "name": "search_round_trip_flights",
+                        "response": {
+                          "status": "success",
+                          "round_trip": true,
+                          "origin": "BOM",
+                          "destination": "MAA",
+                          "outbound": {
+                            "date": "2026-01-20",
+                            "flights": [],
+                            "cheapest_price": 0
+                          },
+                          "return": {
+                            "date": "2026-01-25",
+                            "flights": [],
+                            "cheapest_price": 0
+                          },
+                          "total_cost": 0,
+                          "currency": "INR",
+                          "source": "serpapi"
+                        }
+                      }
+                    }
+                  ],
+                  "role": "user"
+                }
+              }
+            ]
+          },
+          "creation_timestamp": 1768541601.232832
+        }
+      ],
+      "session_input": {
+        "app_name": "trip_planner_agent",
+        "user_id": "user"
+      },
+      "creation_timestamp": 1768560526.2270722
+    }
+  ],
+  "creation_timestamp": 1768560515.7359662
+}

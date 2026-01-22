@@ -1,96 +1,39 @@
-"""Hotel search API tool using Amadeus for real hotel data."""
+"""Hotel search API tool using SerpAPI for real hotel data."""
 
 import os
+import json
+import logging
+import requests
 from typing import Dict, Any, List
 from google.adk.tools import ToolContext
-from amadeus import Client, ResponseError
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
+
+# Configure logger
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
 
 
-def get_amadeus_client() -> Client:
-    """Initialize and return Amadeus API client."""
-    api_key = os.getenv("AMADEUS_API_KEY")
-    api_secret = os.getenv("AMADEUS_API_SECRET")
-
-    if not api_key or not api_secret:
+def get_serpapi_key() -> str:
+    """Get SerpAPI key from environment variables."""
+    api_key = os.getenv("SERPAPI_API_KEY")
+    if not api_key:
+        logger.error("SERPAPI_API_KEY environment variable not found")
         raise ValueError(
-            "AMADEUS_API_KEY and AMADEUS_API_SECRET environment variables required")
-
-    return Client(
-        client_id=api_key,
-        client_secret=api_secret,
-        hostname='test'
-    )
-
-
-def convert_city_to_iata(city: str) -> str:
-    """Convert city name to IATA airport code for hotel search."""
-    city_to_code = {
-        "chennai": "MAA",
-        "mumbai": "BOM",
-        "delhi": "DEL",
-        "bangalore": "BLR",
-        "bengaluru": "BLR",
-        "kolkata": "CCU",
-        "hyderabad": "HYD",
-        "pune": "PNQ",
-        "ahmedabad": "AMD",
-        "goa": "GOI",
-        "jaipur": "JAI",
-        "kochi": "COK",
-        "new york": "NYC",
-        "london": "LON",
-        "paris": "PAR",
-        "dubai": "DXB",
-        "singapore": "SIN",
-        "bangkok": "BKK",
-        "tokyo": "TYO",
-        "sydney": "SYD",
-        "trichy": "TRZ",
-        "tiruchirappalli": "TRZ"
-    }
-
-    city_lower = city.lower().strip()
-    return city_to_code.get(city_lower, city.upper())
-
-
-def get_city_coordinates(city: str) -> tuple:
-    """Get latitude and longitude for a city."""
-    city_coords = {
-        "chennai": (13.0827, 80.2707),
-        "mumbai": (19.0760, 72.8777),
-        "delhi": (28.7041, 77.1025),
-        "bangalore": (12.9716, 77.5946),
-        "bengaluru": (12.9716, 77.5946),
-        "kolkata": (22.5726, 88.3639),
-        "hyderabad": (17.3850, 78.4867),
-        "pune": (18.5204, 73.8567),
-        "ahmedabad": (23.0225, 72.5714),
-        "goa": (15.2993, 74.1240),
-        "jaipur": (26.9124, 75.7873),
-        "kochi": (9.9312, 76.2673),
-        "new york": (40.7128, -74.0060),
-        "london": (51.5074, -0.1278),
-        "paris": (48.8566, 2.3522),
-        "dubai": (25.2048, 55.2708),
-        "singapore": (1.3521, 103.8198),
-        "bangkok": (13.7563, 100.5018),
-        "tokyo": (35.6762, 139.6503),
-        "sydney": (-33.8688, 151.2093),
-        "trichy": (10.7905, 78.7047),
-        "tiruchirappalli": (10.7905, 78.7047)
-    }
-
-    city_lower = city.lower().strip()
-    return city_coords.get(city_lower, (19.0760, 72.8777))  # Default to Mumbai
+            "SERPAPI_API_KEY environment variable is required. Get it from https://serpapi.com/")
+    logger.debug("SerpAPI key retrieved successfully")
+    return api_key
 
 
 def search_hotels(city: str, check_in_date: str, check_out_date: str,
                   adults: int, tool_context: ToolContext = None) -> Dict[str, Any]:
     """
-    Search for hotels using Amadeus API.
+    Search for hotels using SerpAPI Google Hotels.
 
     Args:
-        city: Destination city (e.g., "Mumbai" or "BOM")
+        city: Destination city (e.g., "Mumbai" or "Bali")
         check_in_date: Check-in date in YYYY-MM-DD format
         check_out_date: Check-out date in YYYY-MM-DD format
         adults: Number of adult guests
@@ -99,128 +42,198 @@ def search_hotels(city: str, check_in_date: str, check_out_date: str,
     Returns:
         Dictionary with available hotels, prices, and ratings
     """
+    logger.info(
+        f"Searching hotels in {city} for {check_in_date} to {check_out_date} for {adults} adult(s)")
+
     try:
-        city_code = convert_city_to_iata(city)
-        amadeus = get_amadeus_client()
+        api_key = get_serpapi_key()
 
-        # Step 1: Search for hotels by geocode (more reliable than by_city)
-        latitude, longitude = get_city_coordinates(city)
+        # SerpAPI Google Hotels parameters
+        params = {
+            "engine": "google_hotels",
+            "q": city,
+            "check_in_date": check_in_date,
+            "check_out_date": check_out_date,
+            "adults": adults,
+            "currency": "USD",
+            "gl": "us",
+            "hl": "en",
+            "api_key": api_key
+        }
 
-        hotels_by_geocode = amadeus.reference_data.locations.hotels.by_geocode.get(
-            latitude=latitude,
-            longitude=longitude,
-            radius=50,
-            radiusUnit='KM'
-        )
+        logger.debug(f"Calling SerpAPI Google Hotels with params: {params}")
+        response = requests.get("https://serpapi.com/search", params=params)
+        data = response.json()
+        logger.debug(f"SerpAPI hotel response received for {city}")
 
-        if not hotels_by_geocode.data:
-            print(f"No hotels found in {city}")
+        # Check for API errors
+        if data.get("search_metadata", {}).get("status") != "Success":
+            error_msg = data.get("error", "Unknown error from SerpAPI")
+            logger.error(f"SerpAPI hotel search error: {error_msg}")
+            print(f"SerpAPI Error: {error_msg}")
             return {
                 "status": "error",
-                "message": f"No hotels found in {city} by geocode search",
+                "message": f"SerpAPI Error: {error_msg}",
                 "city": city,
-                "coordinates": f"{latitude}, {longitude}",
-                "source": "amadeus_api"
+                "check_in": check_in_date,
+                "check_out": check_out_date,
+                "source": "serpapi_error"
             }
 
-        # Get hotel IDs (try more hotels to increase chances of finding offers)
-        hotel_ids = [hotel['hotelId'] for hotel in hotels_by_geocode.data[:30]]
+        # Extract hotels from response
+        # SerpAPI returns hotels in two arrays:
+        # 1. "brands" - Quick hotel listings (basic info)
+        # 2. "properties" - Detailed listings (full details)
+        brands = data.get("brands", [])
+        properties = data.get("properties", [])
 
-        # Step 2: Get offers for these hotels
-        response = amadeus.shopping.hotel_offers_search.get(
-            hotelIds=','.join(hotel_ids),
-            checkInDate=check_in_date,
-            checkOutDate=check_out_date,
-            adults=adults,
-            bestRateOnly=True
-        )
+        hotels = []
+        nights = _calculate_nights(check_in_date, check_out_date)
 
-        # Check if we have any data
-        if not response or not response.data:
-            print(f"No hotel offers available for {city} on these dates")
+        # Process brands (quick listings) - these are usually paid placements
+        for brand_data in brands[:20]:
+            try:
+                # Extract price from brands
+                price_str = brand_data.get("price", "0")
+                # Parse price string (e.g., "$70" -> 70)
+                price_usd = float(price_str.replace(
+                    "$", "").replace(",", "")) if price_str else 0
+
+                # SKIP hotels with no price data (typically loyalty programs, not actual hotels)
+                if price_usd <= 0:
+                    continue
+
+                # Calculate total rate
+                total_rate = price_usd * nights
+
+                # Convert to INR (1 USD = 83 INR)
+                rate_per_night_inr = price_usd * 83
+                total_rate_inr = total_rate * 83
+
+                hotel_info = {
+                    "hotel_id": brand_data.get("property_token", brand_data.get("id", "")),
+                    "name": brand_data.get("name", "Unknown Hotel"),
+                    "rating": brand_data.get("overall_rating", "N/A"),
+                    "reviews": brand_data.get("reviews", 0),
+                    "city": city,
+                    "type": "hotel",
+                    "price_per_night": round(rate_per_night_inr, 2),
+                    "price_total": round(total_rate_inr, 2),
+                    "original_price_per_night": price_usd,
+                    "original_currency": "USD",
+                    "currency": "INR",
+                    "check_in": check_in_date,
+                    "check_out": check_out_date,
+                    "check_in_time": brand_data.get("check_in_time", ""),
+                    "check_out_time": brand_data.get("check_out_time", ""),
+                    "guests": adults,
+                    "amenities": brand_data.get("amenities", []),
+                    "gps_coordinates": brand_data.get("gps_coordinates", {}),
+                    "free_cancellation": brand_data.get("free_cancellation", False),
+                    "hotel_class": 0,
+                    "link": brand_data.get("link", ""),
+                }
+                hotels.append(hotel_info)
+            except Exception as e:
+                logger.warning(f"Error parsing brand hotel: {str(e)}")
+                print(f"Error parsing brand hotel: {str(e)}")
+                continue
+
+        # Process properties (detailed listings) - vacation rentals and other properties
+        for property_data in properties[:20]:
+            try:
+                # Extract rate per night (in USD)
+                rate_info = property_data.get("rate_per_night", {})
+                rate_per_night_usd = rate_info.get("extracted_lowest", 0)
+
+                # SKIP properties with no price data
+                if rate_per_night_usd <= 0:
+                    continue
+
+                # Calculate total rate
+                total_rate = rate_per_night_usd * nights
+
+                # Convert to INR (1 USD = 83 INR)
+                rate_per_night_inr = rate_per_night_usd * 83
+                total_rate_inr = total_rate * 83
+
+                hotel_info = {
+                    "hotel_id": property_data.get("property_token", ""),
+                    "name": property_data.get("name", "Unknown Hotel"),
+                    "rating": property_data.get("overall_rating", "N/A"),
+                    "reviews": property_data.get("reviews", 0),
+                    "city": city,
+                    "type": property_data.get("type", "property"),
+                    "price_per_night": round(rate_per_night_inr, 2),
+                    "price_total": round(total_rate_inr, 2),
+                    "original_price_per_night": rate_per_night_usd,
+                    "original_currency": "USD",
+                    "currency": "INR",
+                    "check_in": check_in_date,
+                    "check_out": check_out_date,
+                    "check_in_time": property_data.get("check_in_time", ""),
+                    "check_out_time": property_data.get("check_out_time", ""),
+                    "guests": adults,
+                    "amenities": property_data.get("amenities", []),
+                    "gps_coordinates": property_data.get("gps_coordinates", {}),
+                    "free_cancellation": property_data.get("free_cancellation", False),
+                    "hotel_class": property_data.get("extracted_hotel_class", 0),
+                    "link": property_data.get("link", ""),
+                }
+                hotels.append(hotel_info)
+            except Exception as e:
+                print(f"Error parsing property: {str(e)}")
+                continue
+
+        if not hotels:
             return {
                 "status": "success",
-                "message": f"Hotels found in {city} but no offers available for selected dates",
+                "message": f"No hotels found in {city} for selected dates",
                 "city": city,
-                "city_code": city_code,
                 "check_in": check_in_date,
                 "check_out": check_out_date,
                 "total_hotels": 0,
                 "all_hotels": [],
-                "source": "amadeus_api"
+                "by_category": {
+                    "budget": [],
+                    "mid_range": [],
+                    "luxury": []
+                },
+                "source": "serpapi_google_hotels"
             }
-
-        hotels = []
-        for offer in response.data:  # Get all available hotels
-            hotel = offer.get('hotel', {})
-            offers_list = offer.get('offers', [])
-
-            if not offers_list:
-                continue
-
-            best_offer = offers_list[0]  # First offer is usually the best rate
-
-            # Get price information
-            price_info = best_offer.get('price', {})
-            total_price = float(price_info.get('total', 0))
-            currency = price_info.get('currency', 'EUR')
-
-            # Convert to INR
-            if currency == 'USD':
-                price_inr = total_price * 83
-            elif currency == 'EUR':
-                price_inr = total_price * 90
-            else:
-                price_inr = total_price
-
-            # Calculate per night price
-            room = best_offer.get('room', {})
-
-            hotel_info = {
-                "hotel_id": hotel.get('hotelId'),
-                "name": hotel.get('name', 'Unknown Hotel'),
-                "rating": hotel.get('rating', 'N/A'),
-                "city_code": city_code,
-                "latitude": hotel.get('latitude'),
-                "longitude": hotel.get('longitude'),
-                "address": hotel.get('address', {}),
-                "price_total": round(price_inr, 2),
-                "price_per_night": round(price_inr / max(1, _calculate_nights(check_in_date, check_out_date)), 2),
-                "currency": "INR",
-                "original_price": total_price,
-                "original_currency": currency,
-                "room_type": room.get('typeEstimated', {}).get('category', 'Standard'),
-                "beds": room.get('typeEstimated', {}).get('beds', 1),
-                "check_in": check_in_date,
-                "check_out": check_out_date,
-                "guests": adults
-            }
-            hotels.append(hotel_info)
 
         # Sort by price
         hotels.sort(key=lambda x: x["price_total"])
 
-        # Categorize hotels
-        budget = [h for h in hotels if h['price_per_night'] < 3000]
-        mid_range = [h for h in hotels if 3000 <= h['price_per_night'] < 7000]
-        luxury = [h for h in hotels if h['price_per_night'] >= 7000]
+        # Categorize hotels by price per night
+        budget = [h for h in hotels if h['price_per_night']
+                  < 3000]  # < 3000 INR/night
+        mid_range = [h for h in hotels if 3000 <=
+                     h['price_per_night'] < 7000]  # 3000-7000 INR/night
+        luxury = [h for h in hotels if h['price_per_night']
+                  >= 7000]  # >= 7000 INR/night
+
+        logger.info(
+            f"Found {len(hotels)} hotels in {city}: {len(budget)} budget, {len(mid_range)} mid-range, {len(luxury)} luxury")
 
         result = {
             "status": "success",
             "city": city,
-            "city_code": city_code,
             "check_in": check_in_date,
             "check_out": check_out_date,
-            "nights": _calculate_nights(check_in_date, check_out_date),
+            "nights": nights,
             "guests": adults,
             "total_hotels": len(hotels),
-            "all_hotels": hotels,
+            "all_hotels": hotels,  # ALL HOTELS - Agent should present all of these
             "by_category": {
-                "budget": budget[:5],
-                "mid_range": mid_range[:5],
-                "luxury": luxury[:5]
+                "budget": budget,  # Present ALL budget hotels
+                "budget_count": len(budget),
+                "mid_range": mid_range,  # Present ALL mid-range hotels
+                "mid_range_count": len(mid_range),
+                "luxury": luxury,  # Present ALL luxury hotels
+                "luxury_count": len(luxury)
             },
-            "source": "amadeus_api"
+            "source": "serpapi_google_hotels"
         }
 
         if tool_context:
@@ -230,32 +243,21 @@ def search_hotels(city: str, check_in_date: str, check_out_date: str,
 
         return result
 
-    except ResponseError as error:
-        error_msg = f"Amadeus API Error: Status {error.response.status_code}"
-        print(f"\n{'='*60}")
-        print(f"🔍 AMADEUS API ERROR DETAILS")
-        print(f"{'='*60}")
-        print(f"Status Code: {error.response.status_code}")
-        print(f"City: {city}")
-        print(f"Dates: {check_in_date} to {check_out_date}")
-        try:
-            import json
-            error_body = error.response.body
-            print(f"\nAPI Response Body:")
-            print(json.dumps(error_body, indent=2))
-        except:
-            print(f"Response: {error}")
-        print(f"{'='*60}\n")
-
-        # Return error details instead of falling back to mock data
+    except requests.exceptions.RequestException as e:
         return {
             "status": "error",
-            "error_code": error.response.status_code,
-            "message": str(error),
+            "message": f"Request error: {str(e)}",
             "city": city,
             "check_in": check_in_date,
             "check_out": check_out_date,
-            "source": "amadeus_api_error"
+            "source": "serpapi_error"
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "message": f"Unexpected error: {str(e)}",
+            "city": city,
+            "source": "serpapi_error"
         }
 
 
@@ -269,130 +271,6 @@ def _calculate_nights(check_in: str, check_out: str) -> int:
         return max(1, (out_date - in_date).days)
     except:
         return 1
-
-
-def _generate_mock_hotels(city: str, check_in_date: str, check_out_date: str,
-                          adults: int, tool_context: ToolContext = None) -> Dict[str, Any]:
-    """Generate realistic mock hotel data as fallback."""
-    import random
-
-    city_code = convert_city_to_iata(city)
-    nights = _calculate_nights(check_in_date, check_out_date)
-
-    # Mock hotel data for Mumbai
-    hotel_templates = {
-        "budget": [
-            {"name": "Hotel Suba Palace", "area": "Colaba",
-                "rating": "3", "price_per_night": 2200},
-            {"name": "Residency Hotel", "area": "Andheri",
-                "rating": "3", "price_per_night": 1800},
-            {"name": "Hotel Accord", "area": "Mumbai Central",
-                "rating": "3", "price_per_night": 2000},
-            {"name": "Astoria Hotel", "area": "Marine Drive",
-                "rating": "3", "price_per_night": 2500},
-            {"name": "West End Hotel", "area": "Near Gateway",
-                "rating": "3", "price_per_night": 2300}
-        ],
-        "mid_range": [
-            {"name": "The Gordon House Hotel", "area": "Colaba",
-                "rating": "4", "price_per_night": 4500},
-            {"name": "Hotel Marine Plaza", "area": "Marine Drive",
-                "rating": "4", "price_per_night": 5200},
-            {"name": "The Ambassador", "area": "Churchgate",
-                "rating": "4", "price_per_night": 4800},
-            {"name": "Fariyas Hotel", "area": "Colaba",
-                "rating": "4", "price_per_night": 5000},
-            {"name": "Hotel Sea Green", "area": "Marine Drive",
-                "rating": "4", "price_per_night": 4200}
-        ],
-        "luxury": [
-            {"name": "The Taj Mahal Palace", "area": "Colaba",
-                "rating": "5", "price_per_night": 18000},
-            {"name": "The Oberoi Mumbai", "area": "Nariman Point",
-                "rating": "5", "price_per_night": 15000},
-            {"name": "ITC Grand Central", "area": "Parel",
-                "rating": "5", "price_per_night": 12000},
-            {"name": "JW Marriott Mumbai", "area": "Juhu",
-                "rating": "5", "price_per_night": 13500},
-            {"name": "Trident Nariman Point", "area": "Nariman Point",
-                "rating": "5", "price_per_night": 11000}
-        ]
-    }
-
-    all_hotels = []
-    hotel_id = 1000
-
-    for category, hotels in hotel_templates.items():
-        for hotel_data in hotels:
-            price_per_night = hotel_data["price_per_night"] + \
-                random.randint(-200, 200)
-            total_price = price_per_night * nights
-
-            hotel_info = {
-                "hotel_id": f"MOCK{hotel_id}",
-                "name": hotel_data["name"],
-                "rating": hotel_data["rating"],
-                "city_code": city_code,
-                "area": hotel_data["area"],
-                "price_total": round(total_price, 2),
-                "price_per_night": price_per_night,
-                "currency": "INR",
-                "original_price": round(total_price / 83, 2),
-                "original_currency": "USD",
-                "room_type": "Standard" if category == "budget" else "Deluxe" if category == "mid_range" else "Suite",
-                "beds": 2 if adults > 1 else 1,
-                "check_in": check_in_date,
-                "check_out": check_out_date,
-                "guests": adults,
-                "amenities": _get_amenities(category)
-            }
-            all_hotels.append(hotel_info)
-            hotel_id += 1
-
-    # Sort by price
-    all_hotels.sort(key=lambda x: x["price_total"])
-
-    budget = [h for h in all_hotels if h['price_per_night'] < 3000]
-    mid_range = [h for h in all_hotels if 3000 <= h['price_per_night'] < 7000]
-    luxury = [h for h in all_hotels if h['price_per_night'] >= 7000]
-
-    result = {
-        "status": "success",
-        "city": city,
-        "city_code": city_code,
-        "check_in": check_in_date,
-        "check_out": check_out_date,
-        "nights": nights,
-        "guests": adults,
-        "total_hotels": len(all_hotels),
-        "all_hotels": all_hotels,
-        "by_category": {
-            "budget": budget,
-            "mid_range": mid_range,
-            "luxury": luxury
-        },
-        "source": "mock_data_fallback",
-        "note": "Using mock hotel data - Amadeus Test API unavailable"
-    }
-
-    if tool_context:
-        tool_context.state["hotel_search"] = result
-        if all_hotels:
-            tool_context.state["cheapest_hotel"] = all_hotels[0]
-
-    return result
-
-
-def _get_amenities(category: str) -> List[str]:
-    """Get typical amenities for hotel category."""
-    base = ["WiFi", "24-hour Front Desk", "Room Service"]
-
-    if category == "budget":
-        return base + ["Air Conditioning"]
-    elif category == "mid_range":
-        return base + ["Air Conditioning", "Restaurant", "Gym", "Laundry"]
-    else:  # luxury
-        return base + ["Air Conditioning", "Restaurant", "Spa", "Pool", "Gym", "Bar", "Concierge", "Airport Transfer"]
 
 
 def recommend_hotels_by_budget(city: str, check_in_date: str, check_out_date: str,
@@ -438,7 +316,7 @@ def recommend_hotels_by_budget(city: str, check_in_date: str, check_out_date: st
             "count_within_budget": len(within_budget),
             "count_over_budget": len(over_budget),
             "cheapest_option": within_budget[0] if within_budget else None,
-            "source": search_result.get("source", "amadeus_api")
+            "source": search_result.get("source", "serpapi_google_hotels")
         }
 
         if tool_context:
